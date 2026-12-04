@@ -30,6 +30,7 @@ function RootNavigator() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="songs/create" options={{ headerShown: false }} />
         <Stack.Screen name="songs/import" options={{ headerShown: false }} />
+        <Stack.Screen name="songs/import-pdf" options={{ headerShown: false }} />
         <Stack.Screen name="songs/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="setlists/[id]" options={{ headerShown: false }} />
       </Stack.Protected>

@@ -12,20 +12,25 @@ function createPrismaMock() {
     findMany: unknown;
     update: unknown;
     delete: unknown;
+    createMany: unknown;
   }> = {
     create: jest.fn(),
+    createMany: jest.fn(),
     findUnique: jest.fn(),
     findMany: jest.fn(),
     update: jest.fn(),
     delete: jest.fn(),
   };
-  const songVersion = { create: jest.fn() };
+  const songVersion = { create: jest.fn(), createMany: jest.fn() };
   const tx = { song, songVersion };
 
   return {
     song,
     songVersion,
-    $transaction: jest.fn((fn: (client: typeof tx) => unknown) => fn(tx)),
+    $transaction: jest.fn(
+      (arg: ((client: typeof tx) => unknown) | Promise<unknown>[]) =>
+        Array.isArray(arg) ? Promise.all(arg) : arg(tx),
+    ),
   };
 }
 
@@ -96,5 +101,70 @@ describe('SongsService', () => {
     expect(prisma.songVersion.create).toHaveBeenCalledWith({
       data: { songId: 'song-1', structureJson },
     });
+  });
+
+  describe('createMany', () => {
+    const song = (title: string) => ({
+      title,
+      originalKey: 'G',
+      category: 'hymn' as const,
+      structureJson,
+    });
+
+    it('creates the new songs with their versions and skips existing titles', async () => {
+      prisma.song.findMany.mockResolvedValue([{ title: '1 Doxologia' }]);
+
+      const result = await service.createMany({
+        songs: [
+          song('1  doxologia'),
+          song('2 Reverência'),
+          song('2 REVERÊNCIA'),
+        ],
+      });
+
+      expect(result).toEqual({
+        created: 1,
+        skipped: ['1  doxologia', '2 REVERÊNCIA'],
+      });
+      const songs = prisma.song.createMany.mock.calls[0][0].data;
+      expect(songs).toEqual([
+        expect.objectContaining({
+          title: '2 Reverência',
+          originalKey: 'G',
+          category: 'hymn',
+        }),
+      ]);
+      expect(prisma.songVersion.createMany).toHaveBeenCalledWith({
+        data: [{ songId: songs[0].id, structureJson }],
+      });
+    });
+
+    it('creates everything when skipExisting is false', async () => {
+      const result = await service.createMany({
+        songs: [song('A'), song('A')],
+        skipExisting: false,
+      });
+
+      expect(prisma.song.findMany).not.toHaveBeenCalled();
+      expect(result).toEqual({ created: 2, skipped: [] });
+    });
+
+    it('writes nothing when every title exists', async () => {
+      prisma.song.findMany.mockResolvedValue([{ title: 'A' }]);
+
+      await expect(service.createMany({ songs: [song('A')] })).resolves.toEqual(
+        {
+          created: 0,
+          skipped: ['A'],
+        },
+      );
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  it('refuses a file that is not a PDF', async () => {
+    await expect(service.readHymnalPdf(Buffer.from('hello'))).rejects.toThrow(
+      'não é um PDF',
+    );
   });
 });

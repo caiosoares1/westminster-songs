@@ -1,4 +1,5 @@
 import type { SongCategory } from '@/constants/categories';
+import type { HymnalEntry } from '@/music/hymnalImport';
 import api from './api';
 
 export interface SongItem {
@@ -73,5 +74,48 @@ export async function updateSong(id: string, payload: UpdateSongPayload): Promis
 
 export async function deleteSong(id: string): Promise<Song> {
   const { data } = await api.delete<Song>(`/songs/${id}`);
+  return data;
+}
+
+/** A picked PDF: a uri on Android/iOS, a File on the web. */
+export interface PickedPdf {
+  uri: string;
+  name: string;
+  mimeType?: string | null;
+  file?: Blob | null;
+}
+
+/**
+ * Sends a hymnal PDF to be split into hymns (admins only). Nothing is saved:
+ * the app converts and shows them for review first.
+ */
+export async function readHymnalPdf(pdf: PickedPdf): Promise<HymnalEntry[]> {
+  const form = new FormData();
+  if (pdf.file) {
+    form.append('file', pdf.file, pdf.name);
+  } else {
+    // React Native's FormData takes a file as { uri, name, type }.
+    form.append('file', { uri: pdf.uri, name: pdf.name, type: pdf.mimeType ?? 'application/pdf' } as unknown as Blob);
+  }
+  const { data } = await api.post<{ hymns: HymnalEntry[] }>('/songs/import/pdf', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    // A long hymnal takes a few seconds to read, more if the API was asleep.
+    timeout: 120_000,
+  });
+  return data.hymns;
+}
+
+/** Most songs per request (the API limit). */
+export const BULK_BATCH_SIZE = 25;
+
+/** Saves many songs at once (admins only); titles that already exist are skipped. */
+export async function createSongsBulk(
+  songs: CreateSongPayload[],
+): Promise<{ created: number; skipped: string[] }> {
+  const { data } = await api.post<{ created: number; skipped: string[] }>(
+    '/songs/bulk',
+    { songs, skipExisting: true },
+    { timeout: 60_000 },
+  );
   return data;
 }

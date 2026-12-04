@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { CategoryPicker } from '@/components/CategoryPicker';
 import { guessCategory, type SongCategory } from '@/constants/categories';
 import { Fonts, type AppPalette } from '@/constants/theme';
+import { useAuth } from '@/providers/auth';
 import { useTheme, useThemedStyles } from '@/providers/theme';
 import {
   extractLikelyOriginalKey,
@@ -49,6 +50,7 @@ export default function ImportSongScreen() {
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const router = useRouter();
+  const { isAdmin } = useAuth();
 
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
@@ -326,6 +328,17 @@ export default function ImportSongScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        {isAdmin ? (
+          <Pressable style={styles.bulkLink} onPress={() => router.push('/songs/import-pdf')}>
+            <MaterialIcons name="picture-as-pdf" size={22} color={colors.primaryStrong} />
+            <View style={styles.bulkLinkText}>
+              <Text style={styles.bulkLinkTitle}>Importar hinário inteiro (PDF)</Text>
+              <Text style={styles.bulkLinkHelp}>Todos os hinos de uma vez, com revisão antes de salvar</Text>
+            </View>
+            <MaterialIcons name="chevron-right" size={24} color={colors.textMuted} />
+          </Pressable>
+        ) : null}
+
         <View style={styles.captureBlock}>
           <Text style={styles.blockTitle}>CAPTURA</Text>
 
@@ -536,6 +549,29 @@ const createStyles = (colors: AppPalette) =>
     paddingTop: 22,
     paddingBottom: 40,
     gap: 14,
+  },
+  bulkLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceMuted,
+  },
+  bulkLinkText: {
+    flex: 1,
+    gap: 2,
+  },
+  bulkLinkTitle: {
+    color: colors.text,
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  bulkLinkHelp: {
+    color: colors.textMuted,
+    fontSize: 13,
   },
   captureBlock: {
     borderWidth: 1,
