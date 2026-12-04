@@ -11,10 +11,14 @@ import type { SongCategory } from '@/constants/categories';
 import { Fonts, type AppPalette } from '@/constants/theme';
 import { hymnalEntryToSong, type HymnalEntry, type ImportedHymn } from '@/music/hymnalImport';
 import { useAuth } from '@/providers/auth';
+import { saveInBatches } from '@/music/bulkSave';
 import { useTheme, useThemedStyles } from '@/providers/theme';
 import { apiErrorMessage } from '@/services/api';
+import { isAxiosError } from 'axios';
 import { BULK_BATCH_SIZE, createSongsBulk, readHymnalPdf } from '@/services/songs';
 import { confirmAction, showMessage } from '@/utils/dialog';
+
+const errorStatus = (error: unknown) => (isAxiosError(error) ? error.response?.status : undefined);
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
@@ -106,28 +110,36 @@ export default function ImportPdfScreen() {
     );
     if (!confirmed) return;
 
-    let created = 0;
-    let skipped = 0;
     setProgress({ done: 0, total: songs.length });
     try {
-      for (let start = 0; start < songs.length; start += BULK_BATCH_SIZE) {
-        const batch = songs.slice(start, start + BULK_BATCH_SIZE);
-        const result = await createSongsBulk(batch);
-        created += result.created;
-        skipped += result.skipped.length;
-        setProgress({ done: start + batch.length, total: songs.length });
+      const { created, skipped, failed } = await saveInBatches(songs, {
+        batchSize: BULK_BATCH_SIZE,
+        send: createSongsBulk,
+        titleOf: (song) => song.title,
+        isFatal: (error) => [401, 403].includes(errorStatus(error) ?? 0),
+        onProgress: (done, total) => setProgress({ done, total }),
+      });
+      const summary =
+        plural(created, 'hino salvo', 'hinos salvos') +
+        (skipped > 0 ? `; ${plural(skipped, 'já existia e foi pulado', 'já existiam e foram pulados')}` : '');
+      if (failed.length === 0) {
+        showMessage('Importação concluída', `${summary}.`);
+        router.back();
+        return;
       }
+      // Only the songs that failed stay marked, to try again.
+      const failedTitles = new Set(failed.map((item) => item.title));
+      setExcluded(new Set(hymns.flatMap((hymn, index) => (failedTitles.has(hymn.song.title) ? [] : [index]))));
       showMessage(
-        'Importação concluída',
-        `${plural(created, 'hino salvo', 'hinos salvos')}` +
-          (skipped > 0 ? `; ${plural(skipped, 'já existia e foi pulado', 'já existiam e foram pulados')}.` : '.'),
+        `${plural(failed.length, 'hino não foi salvo', 'hinos não foram salvos')}`,
+        `${summary}.\n\nNão salvos: ${failed.map((item) => item.title).slice(0, 8).join(', ')}` +
+          `${failed.length > 8 ? '…' : ''}\n\n${apiErrorMessage(failed[0].error, 'Erro ao salvar.')}\n\n` +
+          'Eles ficaram marcados na lista: toque em Salvar para tentar de novo.',
       );
-      router.back();
     } catch (error) {
       showMessage(
-        'A importação parou no meio',
-        `${plural(created, 'hino foi salvo', 'hinos foram salvos')}. Toque em Salvar de novo para continuar: ` +
-          `os que já foram salvos são pulados.\n\n${apiErrorMessage(error, 'Erro ao salvar.')}`,
+        'A importação parou',
+        `Toque em Salvar de novo para continuar: os que já foram salvos são pulados.\n\n${apiErrorMessage(error, 'Erro ao salvar.')}`,
       );
     } finally {
       setProgress(null);
